@@ -15,9 +15,7 @@ from langchain_community.vectorstores import FAISS
 from langchain_google_genai import GoogleGenerativeAIEmbeddings
 from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain_community.document_loaders import PyPDFLoader, CSVLoader, TextLoader
-from langchain.tools.retriever import create_retriever_tool
-from langchain import hub
-from langchain_community.callbacks.streamlit import StreamlitCallbackHandler
+
 
 # --- 1. PAGE CONFIGURATION ---
 # Sets the browser tab title, favicon, and layout. 
