@@ -414,10 +414,6 @@ if prompt_text := st.chat_input(placeholder="Ask specific questions about your d
                     elif "API key not valid" in error_msg:
                         answer = "🔑 **Authentication Error**\n\nThe provided API Key is invalid. Please check your settings in the sidebar."
 
-                    # Handle external search or rate limit errors
-                    elif "ratelimit" in error_msg.lower() or "auth" in error_msg.lower():
-                        answer = "🌐 **Search Service Unavailable**\n\nThe external search tool is currently down. I will attempt to answer based strictly on the provided documents."
-
                     # Handle all other unexpected runtime errors
                     else:
                         answer = f"❌ **System Error**\n\nAn unexpected error occurred while processing your request.\n\n**Technical Details:** `{error_msg}`"
