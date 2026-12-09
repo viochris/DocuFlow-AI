@@ -442,7 +442,7 @@ with st.sidebar:
         is_downloaded = st.download_button(
             label="Download Chat History",
             data=chat_str,
-            file_name="docuchat_history.json",
+            file_name="docuflow_history.json",
             mime="application/json",
             icon="📥",
             help="Export the current conversation and analysis results as a JSON file."
