@@ -50,6 +50,7 @@ def change_on_api_key():
     # Clear visual chat history and processed file records
     st.session_state.message = []
     st.session_state.processed_files = []
+    st.session_state.chat_history = []
     
     # Remove active vectorstore and QA chain instances from memory
     st.session_state.pop("vectorstore", None)
@@ -67,6 +68,7 @@ def reset_state():
     # Clear visual chat history and processed file records
     st.session_state.message = []
     st.session_state.processed_files = []
+    st.session_state.chat_history = []
     
     # Remove backend vectorstore and QA chain instances
     st.session_state.pop("vectorstore", None)
