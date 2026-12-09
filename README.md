@@ -76,8 +76,8 @@ Once documents are indexed, a **"📝 Suggested Queries (Click to Copy)"** panel
 
 ### 🛠️ Advanced Session Management
 * **Chat History Export:** Download your entire conversation as a JSON file named `docuflow_history.json`. The file holds the questions and answers. The button stays disabled until the first message exists.
-* **Reset Conversation:** One click clears the visible chat, the list of processed files, the FAISS index, and the retrieval chain. Because the index is cleared, click **Process & Embed Documents** again to rebuild it from the files that are still in the uploader.
-* **API Key Protection:** Entering a different API key automatically clears the chat, the processed files list, and the index, so nothing that was indexed with the old key is kept.
+* **Reset Conversation:** One click clears the visible chat, the conversation memory used for follow-up questions, the list of processed files, the FAISS index, and the retrieval chain. Because the index is cleared, click **Process & Embed Documents** again to rebuild it from the files that are still in the uploader.
+* **API Key Protection:** Entering a different API key automatically clears the chat, the conversation memory, the processed files list, and the index, so nothing that was indexed with the old key is kept.
 * **Robust Error Handling:** Specifically handles API quotas (429), invalid keys, safety restrictions, and file reading problems (such as a corrupt PDF or an unreadable text file) with error messages in the interface. Successes and short notices are shown as toast notifications, which are small pop-up messages.
 
 ---
@@ -199,9 +199,9 @@ flowchart TD
 The page uses a wide layout. The browser tab is titled "DocuFlow | RAG Engine" and the page heading reads "⚡ DocuFlow: Fast Document Insights".
 
 **Sidebar (⚙️ System Configuration)**
-* **🔑 Google Gemini API Key:** A password field with a help tooltip. Changing the key clears the chat, the processed files list, and the index.
+* **🔑 Google Gemini API Key:** A password field with a help tooltip. Changing the key clears the chat, the conversation memory, the processed files list, and the index.
 * **🌐 Response Language:** A drop-down with English (the default) and Indonesian.
-* **🔄 Reset Conversation:** Clears the chat, the processed files list, the index, and the chain.
+* **🔄 Reset Conversation:** Clears the chat, the conversation memory, the processed files list, the index, and the chain.
 * **🧠 Model Settings:** The **Creativity Level (Temperature)** slider, from 0.0 to 1.0, default 0.3.
 * **📂 Upload Reference Documents:** A drag-and-drop uploader for PDF, CSV, MD, and TXT files, with multiple files allowed. Below it, a green message shows how many files are selected, or a blue message says the app is awaiting files.
 * **🚀 Process & Embed Documents:** Builds or extends the knowledge base from the uploaded files.
@@ -216,10 +216,10 @@ The page uses a wide layout. The browser tab is titled "DocuFlow | RAG Engine" a
 * **Chat area:** Earlier questions and answers, the chat box "Ask specific questions about your documents...", and, under each new answer, the **View Reference Context (Debug Info)** panel.
 
 ### 🔁 Session Behavior Worth Knowing
-* The index, the chat, and the processed files list live in Streamlit session state, which is the temporary memory that Streamlit keeps for one open browser tab. Refreshing the page wipes all of it.
-* Changing the **API key** clears the chat, the processed files list, and the index, because the embeddings were created with the old key.
+* The index, the chat, the conversation memory, and the processed files list live in Streamlit session state, which is the temporary memory that Streamlit keeps for one open browser tab. Refreshing the page wipes all of it.
+* Changing the **API key** clears the chat, the conversation memory, the processed files list, and the index, because the embeddings were created with the old key.
 * Changing the **language** or the **temperature** only rebuilds the chain. The index and the chat stay.
-* **Reset Conversation** clears the index as well, so click **Process & Embed Documents** again to rebuild it from the files that are still shown in the uploader.
+* **Reset Conversation** clears the chat, its memory, and the index, so click **Process & Embed Documents** again to rebuild it from the files that are still shown in the uploader.
 * New files can be added at any time. After clicking **Process & Embed Documents**, only the new files are indexed.
 
 ---
@@ -339,7 +339,7 @@ This is the **View Reference Context (Debug Info)** expander opened. The first b
 ## ⚠️ System Limitations
 
 ### 🏗️ Architectural Limitations
-* **Session volatility.** The FAISS index lives in memory (Streamlit session state). Refreshing the browser clears the index, the chat, and the processed files list, so documents have to be uploaded and processed again. Downloading the chat history before refreshing keeps the conversation.
+* **Session volatility.** The FAISS index lives in memory (Streamlit session state). Refreshing the browser clears the index, the chat, the conversation memory, and the processed files list, so documents have to be uploaded and processed again. Downloading the chat history before refreshing keeps the conversation.
 * **Retrieval limit.** Each document is split into chunks, and an answer is built from the 3 chunks that retrieval ranks as closest to the question. If the needed information is not in those chunks, or is spread across many parts of a long document, the answer can be incomplete. Very broad questions, such as asking for a summary of the entire document, are answered from the retrieved chunks and may leave out parts.
 * **Extra embedding request for the evidence panel.** The reference panel repeats the retrieval search, so each question costs one additional embedding request to the API besides the request that the chain itself makes.
 * **Extra model call on follow-ups.** When the chat already has messages, the chain makes one additional model call to rewrite the question before retrieval. This adds a little latency and API usage to follow-up questions.
