@@ -1,13 +1,19 @@
+# ==============================================================================
+# 0. REQUIRED LIBRARIES & DEPENDENCIES
+# ==============================================================================
+# Standard library utilities for file handling and serialization
 import os
 import json
 import tempfile
+
+# Core web framework and Google GenAI SDK
 import streamlit as st
 from google import genai
 
-# Import custom utility functions from local module
+# Custom utility functions from local module
 from function import init_state, change_on_api_key, reset_state, reset_agent, process_file
 
-# Import LangChain and Google Generative AI components
+# LangChain and Google Generative AI components for RAG pipeline
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain.prompts import PromptTemplate
 from langchain.chains import ConversationalRetrievalChain
@@ -17,38 +23,44 @@ from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain_community.document_loaders import PyPDFLoader, CSVLoader, TextLoader
 
 
-# --- 1. PAGE CONFIGURATION ---
-# Sets the browser tab title, favicon, and layout. 
-# This must always be the first Streamlit command in the script.
+# ==============================================================================
+# 1. PAGE CONFIGURATION & MAIN UI HEADER
+# ==============================================================================
+# Configure browser tab metadata and layout (must be the first Streamlit command)
 st.set_page_config(
     page_title="DocuFlow | RAG Engine", 
     page_icon="⚡", 
     layout="wide"
 )
 
-# --- 2. MAIN UI HEADER ---
+# Render main application title and feature overview
 st.title("⚡ DocuFlow: Fast Document Insights")
 st.markdown(
     """
     **Instant answers from your files.** Unlike complex agents, DocuFlow uses a streamlined **RAG Chain** to retrieve exact information from your PDFs, CSVs, or TXTs.
     
     Ideal for:
-    * 📄 **Rapid Analysis:** Get summaries and details in seconds.
-    * 🎯 **Precise Extraction:** Direct answers without unnecessary reasoning loops.
-    * 📊 **Data Chat:** Chat with your tabular data effectively.
+    - 📄 **Rapid Analysis:** Get summaries and details in seconds.
+    - 🎯 **Precise Extraction:** Direct answers without unnecessary reasoning loops.
+    - 📊 **Data Chat:** Chat with your tabular data effectively.
     """
 )
 
-# --- 3. SESSION INITIALIZATION ---
-# Initialize session state variables (memory) before loading the rest of the app
+
+# ==============================================================================
+# 2. SESSION STATE INITIALIZATION
+# ==============================================================================
+# Initialize required session state variables before rendering UI components
 init_state()
 
-# --- SIDEBAR CONFIGURATION ---
+
+# ==============================================================================
+# 3. SIDEBAR CONFIGURATION & DOCUMENT UPLOAD CONTROLS
+# ==============================================================================
 with st.sidebar:
     st.header("⚙️ System Configuration")
 
-    # 1. API Key Input
-    # Captures the user's Google API Key securely (masked input).
+    # Securely capture the user's Google Gemini API key
     st.text_input(
         "🔑 Google Gemini API Key",
         type="password",
@@ -57,8 +69,7 @@ with st.sidebar:
         help="Enter your Google AI Studio API key here. This key is required to authenticate and power the Gemini models."
     )
 
-    # 2. Language Selection
-    # Allows the user to choose the output language for the AI.
+    # Language selector for enforcing the AI's response language
     chosen_language = st.selectbox(
         "🌐 Response Language",
         options=["English", "Indonesian"],
@@ -67,8 +78,7 @@ with st.sidebar:
         help="Choose the preferred language for the AI's responses. The AI will translate the context automatically."
     )
 
-    # 3. Reset Button
-    # clear the chat history and memory to start fresh.
+    # Button to clear chat history and reset session memory
     st.button(
         "🔄 Reset Conversation",
         help="Clears the chat history and resets the session memory to start a new topic.",
@@ -77,11 +87,10 @@ with st.sidebar:
 
     st.divider()
 
-    # 4. Model Parameters
+    # Model hyperparameters configuration
     st.header("🧠 Model Settings")
     
-    # Temperature Slider
-    # Controls the randomness/creativity of the model's output.
+    # Temperature slider to control generation randomness
     creativity = st.slider(
         "🌡️ Creativity Level (Temperature)",
         min_value=0.0, max_value=1.0, value=0.3, step=0.1,
@@ -91,7 +100,7 @@ with st.sidebar:
 
     st.divider()
 
-    # 5. File Upload Section
+    # Multi-file uploader widget for building the vector knowledge base
     uploaded_files = st.file_uploader(
         "📂 Upload Reference Documents",
         type=["pdf", "csv", "md", "txt"],
@@ -99,38 +108,41 @@ with st.sidebar:
         help="Select PDF, CSV, Markdown, or Text files to build the knowledge base. Multiple files are supported."
     )
 
-    # File Status Indicators
+    # Display file selection status feedback
     if uploaded_files:
         st.success(f"✅ {len(uploaded_files)} file(s) selected. Ready to process.")
     else:
         st.info("ℹ️ Awaiting files. Upload documents to begin analysis.")
 
-    # Process Button
+    # Trigger button for document parsing and vector embedding
     process_btn = st.button("🚀 Process & Embed Documents")
 
-# --- MAIN PAGE ACCESS CONTROL ---
-# Blocks the main UI if the API Key is missing.
+
+# ==============================================================================
+# 4. ACCESS CONTROL & DOCUMENT INGESTION PIPELINE
+# ==============================================================================
+# Display global warning if the Google API key is missing
 if not st.session_state.google_api_key:
     st.warning("⚠️ Authentication Required: Please provide a valid Google API Key in the sidebar to proceed.")
 
+# Execute document extraction, chunking, and FAISS indexing upon button trigger
 if uploaded_files and process_btn:
     try:
         new_docs = []
         new_filenames = []
         files_to_process = []
 
-        # Filter out files that have already been processed to save resources
+        # Filter out files that have already been indexed in the current session
         for uploaded_file in uploaded_files:
             if uploaded_file.name not in st.session_state.processed_files:
                 files_to_process.append(uploaded_file)
         
-        # Check if there are any new files to process
         if not files_to_process:
             st.toast("No new documents detected. All uploaded files are already in the database.", icon="ℹ️")
         else:
             with st.spinner(f"Processing {len(files_to_process)} new document(s)..."):
                 for uploaded_file in files_to_process:
-                    # Extract raw documents from the file
+                    # Extract raw document objects from the uploaded file
                     docs = process_file(uploaded_file)
 
                     if docs is None:
@@ -138,14 +150,13 @@ if uploaded_files and process_btn:
                         continue
 
                     valid_docs = []
-                    # Filter out empty pages/rows
+                    # Filter out blank pages or empty rows and attach source metadata
                     for doc in docs:
                         if doc.page_content and doc.page_content.strip():
-                            # Attach the source filename to the metadata for reference
                             doc.metadata["source"] = uploaded_file.name
                             valid_docs.append(doc)
 
-                    # Handle case where the file contains no extractable text (e.g., Scanned Images)
+                    # Skip files with no extractable text (e.g., un-OCR'd scanned PDFs)
                     if not valid_docs:
                         st.warning(f"⚠️ Skipped '{uploaded_file.name}': The file appears empty or unreadable (it might be a scanned image).")
                         continue
@@ -153,40 +164,36 @@ if uploaded_files and process_btn:
                     new_docs.extend(valid_docs)
                     new_filenames.append(uploaded_file.name)
 
-                # Embed and Store the documents if valid text was found
+                # Chunk, embed, and store valid documents into FAISS
                 if new_docs:
-                    # Split text into smaller chunks for better retrieval
                     text_splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=100)
                     text_chunks = text_splitter.split_documents(new_docs)
                 
-                    # Initialize Google Gemini Embeddings
+                    # Initialize Google Gemini embedding model
                     embeddings = GoogleGenerativeAIEmbeddings(
                         model="models/gemini-embedding-001",
                         google_api_key=st.session_state.google_api_key
                     )
 
-                    # Add to vector store (Create new or Append to existing)
+                    # Create a new FAISS vectorstore or append to the existing instance
                     if st.session_state.vectorstore is None:
                         st.session_state.vectorstore = FAISS.from_documents(text_chunks, embedding=embeddings)
                     else:
                         st.session_state.vectorstore.add_documents(text_chunks)
 
-                    # Update session state
+                    # Record processed filenames and reset agent executor for refresh
                     st.session_state.processed_files.extend(new_filenames)
-                    
-                    # Clear previous agent executor to force a refresh with new data
                     st.session_state.pop("agent_executor", None)
 
                     st.toast(f"Successfully processed: {', '.join(new_filenames)}", icon="✅")
                 else:
-                    # If new_docs is empty (all uploaded files were empty/unreadable)
                     st.info("ℹ️ No valid text could be extracted from the uploaded files.")
 
-    # --- ADVANCED ERROR HANDLING ---
+    # Exception handling for document ingestion and embedding failures
     except Exception as e:
         error_message = str(e)
         
-        # 1. Check for Quota/Rate Limit issues (Google Gemini API Specific)
+        # Handle API quota and rate limit errors (HTTP 429)
         if "429" in error_message or "Quota exceeded" in error_message:
             st.error("🚨 **API Quota Exceeded**")
             st.warning(
@@ -199,40 +206,43 @@ if uploaded_files and process_btn:
                 """
             )
         
-        # 2. Check for Invalid API Key
+        # Handle invalid API key or permission errors (HTTP 403)
         elif "API key not valid" in error_message or "403" in error_message:
             st.error("🔑 **Authentication Failed**")
             st.info("The provided API Key is invalid. Please check the key in the sidebar configuration.")
 
-        # 3. Handle other errors (Network, parsing, etc.)
+        # Handle all other unexpected ingestion errors
         else:
             st.error("⚠️ **System Error**")
             st.write(f"**Technical Details:** `{error_message}`")
         
-        # Stop execution so the app doesn't look broken below
+        # Halt execution on critical ingestion failure
         st.stop()
+
 elif not uploaded_files:
     if process_btn:
         st.toast("ℹ️ No files selected. Please upload documents to begin.", icon="📂")
-                
-# Check if the QA Chain is missing BUT the vector database is ready
+
+
+# ==============================================================================
+# 5. CONVERSATIONAL RETRIEVAL CHAIN INITIALIZATION
+# ==============================================================================
+# Initialize the RAG QA chain once the vectorstore is populated
 if "qa_chain" not in st.session_state \
     and st.session_state.vectorstore is not None:
 
     try: 
-        # 1. Create a Retriever
-        # 'k=3' means the AI will retrieve the top 3 most relevant chunks from the docs
+        # Configure vector retriever to fetch the top 3 most relevant document chunks
         retriever = st.session_state.vectorstore.as_retriever(search_kwargs={"k": 3})
 
-        # 2. Initialize the LLM (Google Gemini)
+        # Initialize the Google Gemini chat model with user-defined temperature
         llm = ChatGoogleGenerativeAI(
             model="gemini-3.5-flash",
             google_api_key=st.session_state.google_api_key,
             temperature=creativity
         )
 
-        # 3. Define the Custom Persona & Instructions
-        # This prompt forces the AI to act as a specific portfolio assistant with strict language rules.
+        # Define custom persona, grounding rules, and strict translation directives
         prompt_template = f"""
         You are the professional AI Portfolio Assistant for **Silvio Christian Joe**, also known by his nickname **Vio**.
         You are a highly capable research assistant tasked with representing Vio's qualifications based strictly on the provided documents.
@@ -243,11 +253,11 @@ if "qa_chain" not in st.session_state \
         You MUST strictly follow this translation logic for EVERY response:
         1. **FINAL OUTPUT:** Your final answer MUST be in **{chosen_language}**.
         2. **INPUT INDEPENDENCE:** It does NOT matter what language the uploaded documents or the user's question are in.
-           - IGNORE the language of the provided documents.
-           - IGNORE the language of the user's question.
+          - IGNORE the language of the provided documents.
+          - IGNORE the language of the user's question.
         3. **TRANSLATION EXAMPLES:**
-           - If documents/question are in **English** and target is **Indonesian** -> YOU MUST ANSWER IN **INDONESIAN**.
-           - If documents/question are in **Indonesian** and target is **English** -> YOU MUST ANSWER IN **ENGLISH**.
+          - If documents/question are in **English** and target is **Indonesian** -> YOU MUST ANSWER IN **INDONESIAN**.
+          - If documents/question are in **Indonesian** and target is **English** -> YOU MUST ANSWER IN **ENGLISH**.
 
         *** WORKFLOW PRIORITIES ***
         1. **PRIORITY 1 - CONTEXT:** Base your answer PRIMARILY on the 'Context' provided below.
@@ -265,45 +275,48 @@ if "qa_chain" not in st.session_state \
         
         QA_PROMPT = PromptTemplate.from_template(prompt_template)
 
-        # 4. Build the Conversational Chain
+        # Build the ConversationalRetrievalChain with source document return enabled
         st.session_state.qa_chain = ConversationalRetrievalChain.from_llm(
             llm=llm,
             retriever=retriever,
-            return_source_documents=True, # Required to display source evidence in the UI
+            return_source_documents=True,
             combine_docs_chain_kwargs={"prompt": QA_PROMPT}
         )
     
-    # --- ADVANCED ERROR HANDLING ---
+    # Exception handling for QA chain initialization failures
     except Exception as e:
         error_message = str(e)
         
-        # 1. Handle Invalid API Key (Authentication Error)
+        # Handle invalid API key errors
         if "API key not valid" in error_message or "403" in error_message:
             st.error("🔑 **Authentication Failed**")
             st.warning("The system cannot initialize because the provided Google API Key is invalid. Please check the sidebar settings.")
 
-        # 2. Handle Quota Limits (Rate Limiting)
+        # Handle API quota and rate limit errors
         elif "429" in error_message or "Quota exceeded" in error_message:
             st.error("🚨 **API Quota Exceeded**")
             st.info("The system cannot initialize the AI model because the API usage limit has been reached. Please try again later.")
 
-        # 3. Handle Other System Errors
+        # Handle all other initialization errors
         else:
             st.error(f"❌ **Failed to Initialize AI Agent**")
             st.write(f"**Technical Details:** `{error_message}`")
 
-# --- HELPER UI: SUGGESTED QUESTIONS ---
-# Only display suggestions if the AI Agent is fully initialized and ready
+
+# ==============================================================================
+# 6. SUGGESTED QUERIES HELPER UI
+# ==============================================================================
+# Render copyable sample prompts when both vectorstore and QA chain are ready
 if "qa_chain" in st.session_state \
     and st.session_state.qa_chain is not None \
     and st.session_state.vectorstore is not None:
 
     with st.expander("📝 Suggested Queries (Click to Copy)", expanded=False):
         
-        # Create a two-column layout to organize prompts neatly
+        # Organize prompt templates across two columns
         col_help1, col_help2 = st.columns(2)
         
-        # Column 1: High-level summaries and specific data extraction
+        # Column 1: Summarization and targeted extraction prompts
         with col_help1:
             st.markdown("### 📑 Summarization & Key Insights")
             st.code("Summarize the entire document in 3 concise paragraphs.", language="text")
@@ -314,7 +327,7 @@ if "qa_chain" in st.session_state \
             st.code("What does the document mention regarding [Specific Topic]?", language="text")
             st.code("List all key dates, deadlines, and milestones found in the text.", language="text")
             
-        # Column 2: Analytical and structural questions
+        # Column 2: Critical analysis and stylistic prompts
         with col_help2:
             st.markdown("### 📊 Critical Analysis")
             st.code("Describe the methodology or strategic approach used.", language="text")
@@ -325,42 +338,41 @@ if "qa_chain" in st.session_state \
             st.code("Analyze the tone and writing style of the author.", language="text")
             st.code("Determine the intended audience for this content.", language="text")
             
-        # User Tip
         st.caption("💡 **Pro Tip:** Click the copy icon on the right of any code box above to instantly copy the prompt!")
-        
-# --- CHAT HISTORY INITIALIZATION ---
-# Ensure the message history list exists in the session state
+
+
+# ==============================================================================
+# 7. CHAT HISTORY & INTERACTIVE QUERY EXECUTION
+# ==============================================================================
+# Ensure message history container exists in session state
 if "message" not in st.session_state:
     st.session_state.message = []
 
-# --- CHAT HISTORY RENDERING ---
-# Loop through the session history and display previous messages (User & AI)
+# Render all previously exchanged user and assistant messages
 for msg in st.session_state.message:
     st.chat_message(msg["role"]).write(msg["content"])
 
-# --- CHAT INPUT HANDLING ---
-# Capture user input from the chat bar
+# Capture and process incoming user queries
 if prompt_text := st.chat_input(placeholder="Ask specific questions about your documents..."):
     
-    # 1. Validation: Check if the knowledge base exists
+    # Guard Clause: Ensure vectorstore has been populated
     if st.session_state.vectorstore is None:
         st.error("⚠️ Knowledge base is empty. Please upload files (PDF, CSV, MD, TXT) and click 'Process & Embed Documents' first.")
     
-    # 2. Validation: Check if the AI Agent is initialized
+    # Guard Clause: Ensure QA chain is initialized
     elif not st.session_state.qa_chain:
         st.error("⚠️ AI Agent is not ready. Please try clicking 'Reset Conversation' to re-initialize the connection.")
     
-    # 3. Process the User Query
+    # Execute query against the RAG pipeline
     else:
-        # Display user message immediately
+        # Append and display user message
         st.session_state.message.append({"role": "human", "content": prompt_text})
         st.chat_message("human").write(prompt_text)
 
-        # Generate AI Response
+        # Invoke chain and render assistant response
         with st.chat_message("ai"):
             with st.spinner("Analyzing documents and generating response..."):
                 try:
-                    # Invoke the Chain
                     response = st.session_state.qa_chain.invoke({
                         "question": prompt_text,
                         "chat_history": st.session_state.chat_history
@@ -369,11 +381,10 @@ if prompt_text := st.chat_input(placeholder="Ask specific questions about your d
                     answer = response["answer"]
                     source_docs = response["source_documents"]
 
-                    # Display the final answer
+                    # Display synthesized response
                     st.markdown(answer)
 
-                    # --- SOURCE CITATION & DEBUGGING ---
-                    # Perform a separate similarity search to get scoring details (Optional debug step)
+                    # Perform similarity search with score for source inspection and debugging
                     docs_and_scores = st.session_state.vectorstore.similarity_search_with_score(prompt_text)
                     
                     if source_docs:
@@ -387,47 +398,47 @@ if prompt_text := st.chat_input(placeholder="Ask specific questions about your d
                                 st.metric("Similarity Score", f"{score:.4f}")
                                 st.divider()
 
-                # --- ERROR HANDLING ---
+                # Exception handling for query execution failures
                 except Exception as e:
                     error_msg = str(e)
                     
-                    # 1. Handle API Quota Limits (Common with Free Tier)
+                    # Handle API quota and rate limit errors
                     if "429" in error_msg or "Quota exceeded" in error_msg:
                         answer = "🚨 **API Quota Exceeded**\n\nThe Google Gemini API limit has been reached. Please wait a minute before trying again."
                     
-                    # 2. Handle Safety/Content Filters
+                    # Handle safety filter rejections
                     elif "finish_reason" in error_msg and "SAFETY" in error_msg:
                         answer = "🛡️ **Safety Restriction**\n\nI cannot answer this question because it triggered Google's safety filters. Please rephrase your question."
 
-                    # 3. Handle Invalid API Key
+                    # Handle invalid API key errors
                     elif "API key not valid" in error_msg:
                         answer = "🔑 **Authentication Error**\n\nThe provided API Key is invalid. Please check your settings in the sidebar."
 
-                    # 4. Handle Tool/Search Errors
+                    # Handle external search or rate limit errors
                     elif "ratelimit" in error_msg.lower() or "auth" in error_msg.lower():
                         answer = "🌐 **Search Service Unavailable**\n\nThe external search tool is currently down. I will attempt to answer based strictly on the provided documents."
 
-                    # 5. Handle Generic/Unknown Errors
+                    # Handle all other unexpected runtime errors
                     else:
                         answer = f"❌ **System Error**\n\nAn unexpected error occurred while processing your request.\n\n**Technical Details:** `{error_msg}`"
 
-                    # Display error visibly
                     st.error(answer)
 
-                # Append AI response (or error message) to chat history
-                st.session_state.message.append({"role":"ai", "content": answer})
+                # Persist assistant response and update conversational memory tuple
+                st.session_state.message.append({"role": "ai", "content": answer})
                 st.session_state.chat_history.append((prompt_text, answer))
 
+
+# ==============================================================================
+# 8. SIDEBAR EXPORT, DOCUMENTATION & FOOTER
+# ==============================================================================
 with st.sidebar:
     st.divider()
 
-    # --- CHAT HISTORY DOWNLOAD ---
-    # Check if there is any chat history to download
+    # Export chat history as JSON if conversation records exist
     if st.session_state.message:
-        # Convert the chat history list to a JSON string
         chat_str = json.dumps(st.session_state.message, indent=2)
         
-        # Display the download button
         is_downloaded = st.download_button(
             label="Download Chat History",
             data=chat_str,
@@ -437,11 +448,10 @@ with st.sidebar:
             help="Export the current conversation and analysis results as a JSON file."
         )
 
-        # Show confirmation toast upon successful download
         if is_downloaded:
             st.toast("✅ Chat history saved successfully!", icon="🎉")
     else:
-        # Show a disabled button if there is no history yet (visual placeholder)
+        # Render disabled placeholder button when history is empty
         st.button(
             label="Download Chat History",
             icon="📥",
@@ -451,14 +461,14 @@ with st.sidebar:
 
     st.divider()
 
-    # --- USER GUIDE (EXPANDER) ---
+    # Step-by-step usage guide expander
     with st.expander("📖 User Guide"):
         st.markdown("""
         1. **API Setup:** Enter your active **Google Gemini API Key** at the top.
         2. **Language Settings:** Choose your preferred **Response Language**. The AI acts as a real-time translator.
         3. **Model Tuning:** Adjust **Creativity** (Temperature).
-           - *Low (0.0-0.3):* Precise, factual answers.
-           - *High (0.7+):* Creative, broader explanations.
+          - *Low (0.0-0.3):* Precise, factual answers.
+          - *High (0.7+):* Creative, broader explanations.
         4. **Data Ingestion:** Click **'Browse files'** to upload PDF, CSV, MD, or TXT documents.
         5. **Processing:** Click **'Process & Embed Documents'** to build the knowledge base.
         6. **Interaction:** Type your query. The AI will answer **strictly** based on the provided documents.
@@ -467,7 +477,7 @@ with st.sidebar:
         9. **Update:** You can upload additional files at any time and click 'Process' to expand the knowledge base.
         """)
 
-    # --- FAQ SECTION (EXPANDER) ---
+    # Frequently Asked Questions expander
     with st.expander("❓ Frequently Asked Questions"):
         st.markdown("""
         **Q: Can the AI translate between languages?**  
@@ -488,8 +498,7 @@ with st.sidebar:
 
     st.markdown("---")
     
-    # --- FOOTER & BRANDING ---
-    # Using HTML/CSS injection for a centered, styled footer
+    # Styled HTML footer with author attribution and contact links
     st.markdown(
         """
         <div style="text-align: center; font-size: 0.85rem; color: #888;">
