@@ -280,6 +280,7 @@ if "qa_chain" not in st.session_state \
             llm=llm,
             retriever=retriever,
             return_source_documents=True,
+            return_generated_question=True,
             combine_docs_chain_kwargs={"prompt": QA_PROMPT}
         )
     
@@ -385,7 +386,9 @@ if prompt_text := st.chat_input(placeholder="Ask specific questions about your d
                     st.markdown(answer)
 
                     # Perform similarity search with score for source inspection and debugging
-                    docs_and_scores = st.session_state.vectorstore.similarity_search_with_score(prompt_text)
+                    docs_and_scores = st.session_state.vectorstore.similarity_search_with_score(
+                        response.get("generated_question", prompt_text), k=3
+                    )
                     
                     if source_docs:
                         with st.expander("🔍 View Reference Context (Debug Info)"):
