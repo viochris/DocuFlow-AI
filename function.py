@@ -1,65 +1,81 @@
+# ==============================================================================
+# 0. REQUIRED LIBRARIES & DEPENDENCIES
+# ==============================================================================
+# Standard library utilities for filesystem operations and temporary file handling
 import os
 import tempfile
+
+# Core web framework and LangChain document loaders
 import streamlit as st
 from langchain_community.document_loaders import PyPDFLoader, CSVLoader, TextLoader
 
+
+# ==============================================================================
+# 1. SESSION STATE INITIALIZATION
+# ==============================================================================
+# Initialize required Streamlit session state variables for persistence across reruns
 def init_state():
     """
     Initializes Streamlit session state variables to persist data across reruns.
     This ensures that chat history, uploaded files, and vector stores are not lost
     when the user interacts with the UI.
     """
-    # Initialize the chat message history list
+    # Initialize chat message history list
     if "message" not in st.session_state:
         st.session_state.message = []
     
-    # Track files that have already been processed to avoid re-embedding
+    # Track already processed filenames to prevent duplicate embedding
     if "processed_files" not in st.session_state:
         st.session_state.processed_files = []
     
-    # Store the FAISS vector database
+    # Initialize FAISS vector database placeholder
     if "vectorstore" not in st.session_state:
         st.session_state.vectorstore = None
     
-    # Store the conversation history for the chain memory
+    # Initialize conversational chain memory list
     if "chat_history" not in st.session_state:
         st.session_state.chat_history = []
 
+
+# ==============================================================================
+# 2. STATE RESET & CALLBACK HANDLERS
+# ==============================================================================
+# Perform a hard session reset when the API key is updated
 def change_on_api_key():
     """
     Callback function triggered when the API Key input changes.
     It performs a hard reset of the session to ensure security and 
     clears any previous agents initialized with the old key.
     """
-    # Clear visual chat history
+    # Clear visual chat history and processed file records
     st.session_state.message = []
-    # Clear tracking of processed files
     st.session_state.processed_files = []
     
-    # Remove the vector store and QA chain from memory
+    # Remove active vectorstore and QA chain instances from memory
     st.session_state.pop("vectorstore", None)
     st.session_state.pop("qa_chain", None)
 
-    # Notify the user
     st.toast("API Key updated. Session reset.", icon="🔄")
 
+
+# Manually reset conversation history and vectorstore while retaining API configuration
 def reset_state():
     """
     Resets the conversation and memory manually via the Reset button.
     This clears the context but keeps the current configuration (like API Key).
     """
-    # Clear visual chat history
+    # Clear visual chat history and processed file records
     st.session_state.message = []
-    # Clear list of processed files
     st.session_state.processed_files = []
     
-    # Remove backend data structures (Vectorstore & Chain)
+    # Remove backend vectorstore and QA chain instances
     st.session_state.pop("vectorstore", None)
     st.session_state.pop("qa_chain", None)
 
-    # Notify the user
     st.toast("Conversation & memory cleared.", icon="🧹")
 
+
+# Invalidate the active QA chain to force re-initialization on parameter changes
 def reset_agent():
     """
     Clears the current QA chain from the session state.
@@ -70,6 +86,11 @@ def reset_agent():
     """
     st.session_state.pop("qa_chain", None)
 
+
+# ==============================================================================
+# 3. DOCUMENT INGESTION & FILE PROCESSING
+# ==============================================================================
+# Extract LangChain Document objects from uploaded files using temporary disk storage
 def process_file(uploaded_file):
     """
     Processes an uploaded file (PDF, CSV, TXT, MD) to extract its text content.
@@ -85,13 +106,11 @@ def process_file(uploaded_file):
         List[Document] | None: A list of LangChain Document objects if successful, 
                                or None if the format is unsupported or an error occurs.
     """
-    
-    # Extract file name and extension
+    # Extract original filename and file extension
     filename = uploaded_file.name
     file_ext = os.path.splitext(filename)[-1]
 
-    # Create a temporary file to store the uploaded binary data
-    # delete=False is used to ensure compatibility across different OS (especially Windows)
+    # Persist uploaded binary payload to a temporary file for LangChain loader compatibility
     with tempfile.NamedTemporaryFile(delete=False, suffix=file_ext) as tmp_file:
         tmp_file.write(uploaded_file.getvalue())
         tmp_file_path = tmp_file.name
@@ -99,30 +118,28 @@ def process_file(uploaded_file):
     loader = None
 
     try:
-        # Select the appropriate loader based on file extension
+        # Route file to the appropriate document loader based on extension
         if file_ext.lower() == ".pdf" or filename.lower().endswith(".pdf"):
             loader = PyPDFLoader(tmp_file_path)
             
         elif file_ext.lower() == ".csv" or filename.lower().endswith(".csv"):
-            # CSVs require specific encoding handling
             loader = CSVLoader(tmp_file_path, encoding="utf-8")
             
         elif file_ext.lower() in [".txt", ".md"] or filename.lower().endswith((".txt", ".md")):
             loader = TextLoader(tmp_file_path, encoding="utf-8")
             
         else:
-            # Handle unsupported file types gracefully
             st.warning(f"⚠️ Unsupported File Format: '{file_ext}'. Please upload PDF, CSV, MD, or TXT files only.")
             return None
 
-        # Execute the loading process
+        # Parse and return extracted documents
         return loader.load()
 
-    # --- ADVANCED ERROR HANDLING ---
+    # Exception handling for document parsing and encoding failures
     except Exception as e:
         error_message = str(e)
         
-        # 1. Handle Encoding Errors (Common in CSV/TXT exported from Excel)
+        # Handle non-UTF-8 text encoding errors
         if "codec" in error_message or "decode" in error_message:
             st.error("🔤 **Read Error: Invalid Text Encoding**")
             st.warning(
@@ -133,12 +150,12 @@ def process_file(uploaded_file):
                 """
             )
 
-        # 2. Handle Corrupt or Password-Protected PDFs
+        # Handle corrupt, encrypted, or password-protected PDF errors
         elif "PDF" in error_message or "EOF" in error_message:
             st.error("📄 **Read Error: Cannot Process PDF**")
             st.info("The PDF file appears to be corrupted, encrypted, or password-protected. Please ensure the file is accessible and try again.")
 
-        # 3. Handle Generic/Unknown Errors
+        # Handle all other unexpected file processing errors
         else:
             st.error("⚠️ **File Processing Failed**")
             st.write(f"**Technical Details:** `{error_message}`")
@@ -146,6 +163,6 @@ def process_file(uploaded_file):
         return None
 
     finally:
-        # Cleanup: Remove the temporary file from the disk to free up space
+        # Remove temporary file from disk after processing completes or fails
         if os.path.exists(tmp_file_path):
             os.remove(tmp_file_path)
